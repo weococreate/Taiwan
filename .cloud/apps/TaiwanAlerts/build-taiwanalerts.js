@@ -90,7 +90,7 @@ function classifyAlertAt(item, at) {
   return 'active';
 }
 
-function buildAlerts(feed) {
+function buildAlerts(feed, fetchedAt) {
   const root = feed.feed || feed;
   const entries = asArr(root.entry);
   // 同一 CAP 檔多筆示警共用 id（如整批停水公告）→ 以 id+summary 去重、保留 updated 最新
@@ -100,7 +100,10 @@ function buildAlerts(feed) {
     const k = e.id + '|' + summary;
     if (!seen.has(k) || String(e.updated) > String(seen.get(k).updated)) seen.set(k, e);
   }
-  const parsedSnapshotAt = Date.parse(root.updated || '');
+  // 快照時間＝本次成功抓取的時間（fetchedAt）；feed 的 updated 只是「最後一則示警的時間」，
+  // 連續兩天沒新示警時會停在兩天前，拿它當快照時間會讓頁面誤判「快照超過 30 小時」（2026-11-17 修）。
+  // 抓取失敗改用舊檔時沒有 fetchedAt，才退回 feed 的 updated。
+  const parsedSnapshotAt = Number.isFinite(fetchedAt) ? fetchedAt : Date.parse(root.updated || '');
   const snapshotAt = Number.isFinite(parsedSnapshotAt) ? parsedSnapshotAt : null;
   const items = [];
   const catStat = new Map();
@@ -249,7 +252,7 @@ async function main() {
       sources: Object.values(SOURCES).map(s => ({ name: s.name, license: s.license })),
       disclaimer: '本站為每日快照、非官方防災管道；災害應變與逃生決策以中央氣象署、國家災害防救科技中心及各級政府官方發布為準。',
     },
-    alerts: buildAlerts(ncdr),
+    alerts: buildAlerts(ncdr, sourceStatus.ncdr && sourceStatus.ncdr.state === 'fresh' ? Date.parse(sourceStatus.ncdr.sourceAt) : NaN),
     typhoon: buildTyphoon(ty),
     forecast36h: buildForecast(f36),
     radar,
